@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Particle Music Visualizer</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #07071a;
+    --bg2:       #0f0f28;
+    --card:      #12122e;
+    --card2:     #1a1a3a;
+    --border:    #2a2a55;
+    --accent:    #6565ff;
+    --accent2:   #ff65a8;
+    --green:     #45dba0;
+    --yellow:    #ffc050;
+    --fg:        #d0d8ff;
+    --fg2:       #7880aa;
+    --wire:      #4444aa;
+    --wire-hi:   #8888ff;
+    --node-w:    260px;
+  }
+
+  html, body { width: 100%; height: 100%; overflow: hidden; }
+
+  body {
+    background: var(--bg);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    color: var(--fg);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Top bar ──────────────────────────────────────────────────── */
+  #topbar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 24px;
+    height: 52px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    z-index: 10;
+  }
+  .logo { font-size: 15px; font-weight: 700; color: var(--fg); letter-spacing: .5px; }
+  .logo span { color: var(--accent); }
+  #topbar-status {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--fg2);
+  }
+
+  /* ── Canvas workspace ─────────────────────────────────────────── */
+  #workspace {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse at 50% 50%, #0c0c2a 0%, var(--bg) 70%);
+  }
+
+  /* subtle grid */
+  #workspace::before {
+    content: '';
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: .18;
+    pointer-events: none;
+  }
+
+  #svg-layer {
+    position: absolute; inset: 0;
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  /* ── Nodes ────────────────────────────────────────────────────── */
+  .node {
+    position: absolute;
+    width: var(--node-w);
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 8px 32px #00000060;
+    user-select: none;
+    transition: box-shadow .15s, border-color .15s;
+  }
+  .node:hover, .node.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent), 0 8px 32px #00000080;
+  }
+
+  .node-header {
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 14px 10px;
+    cursor: grab;
+    border-radius: 12px 12px 0 0;
+    background: var(--card2);
+    border-bottom: 1px solid var(--border);
+  }
+  .node-header:active { cursor: grabbing; }
+  .node-icon { font-size: 16px; }
+  .node-title { font-size: 12px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: var(--fg2); }
+  .node-type  { margin-left: auto; font-size: 10px; color: var(--accent); font-weight: 600; }
+
+  .node-body { padding: 12px 14px 14px; }
+
+  /* Ports */
+  .port {
+    position: absolute;
+    width: 12px; height: 12px;
+    background: var(--border);
+    border: 2px solid var(--card2);
+    border-radius: 50%;
+    top: 50%; transform: translateY(-50%);
+    transition: background .15s;
+  }
+  .port-out { right: -7px; background: var(--accent); }
+  .port-in  { left:  -7px; background: var(--wire); }
+  .node:hover .port-out { background: var(--wire-hi); }
+
+  /* ── Form controls inside nodes ──────────────────────────────── */
+  .field-label {
+    font-size: 10px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .6px; color: var(--fg2); margin-bottom: 5px;
+  }
+  .field { margin-bottom: 10px; }
+  .field:last-child { margin-bottom: 0; }
+
+  .browse-btn {
+    width: 100%;
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color .15s, background .15s;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .browse-btn:hover { border-color: var(--accent); background: #1a1a38; }
+  .browse-btn.has-file { border-color: var(--green); color: var(--green); }
+
+  .song-name-display {
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--fg2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-height: 14px;
+  }
+
+  .lrc-tag {
+    display: inline-block;
+    margin-top: 4px;
+    font-size: 10px;
+    color: var(--green);
+    background: #45dba015;
+    border: 1px solid #45dba040;
+    border-radius: 4px;
+    padding: 2px 7px;
+  }
+  .lrc-missing { color: var(--fg2); border-color: transparent; background: none; }
+
+  .radio-row {
+    display: flex; align-items: flex-start; gap: 8px;
+    padding: 7px 8px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background .12s;
+    margin-bottom: 3px;
+  }
+  .radio-row:last-child { margin-bottom: 0; }
+  .radio-row:hover { background: var(--card2); }
+  .radio-row input { margin-top: 2px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
+  .radio-label { font-size: 12px; font-weight: 600; color: var(--fg); }
+  .radio-desc  { font-size: 10px; color: var(--fg2); line-height: 1.4; }
+
+  /* Output node buttons */
+  .out-btn {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    width: 100%;
+    padding: 9px 14px;
+    border: none;
+    border-radius: 8px;
+    font-size: 13px; font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    transition: filter .15s, transform .1s;
+    margin-bottom: 8px;
+  }
+  .out-btn:last-child { margin-bottom: 0; }
+  .out-btn:hover  { filter: brightness(1.15); }
+  .out-btn:active { transform: scale(.97); }
+  .btn-play   { background: var(--accent);  color: #fff; }
+  .btn-export { background: var(--accent2); color: #fff; }
+  .btn-play:disabled, .btn-export:disabled {
+    opacity: .45; cursor: not-allowed; filter: none; transform: none;
+  }
+
+  /* ── Status bar (bottom of Output node) ─────────────────────── */
+  #job-status {
+    margin-top: 10px;
+    font-size: 11px;
+    color: var(--fg2);
+    min-height: 16px;
+    text-align: center;
+  }
+  #job-status.ok     { color: var(--green); }
+  #job-status.error  { color: #ff6060; }
+  #job-status.busy   { color: var(--yellow); }
+
+  /* Progress bar */
+  #progress-bar-wrap {
+    height: 3px; background: var(--border); border-radius: 2px;
+    margin-top: 8px; overflow: hidden; display: none;
+  }
+  #progress-bar {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 2px;
+    transition: width .4s;
+    animation: progress-pulse 1.5s ease-in-out infinite;
+  }
+  @keyframes progress-pulse { 0%,100%{opacity:1} 50%{opacity:.6} }
+
+  /* ── Mini legend ─────────────────────────────────────────────── */
+  #legend {
+    position: absolute;
+    bottom: 20px; left: 20px;
+    font-size: 10px; color: var(--fg2);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<!-- Top bar -->
+<div id="topbar">
+  <div class="logo"><span>◉</span> Particle Music Visualizer</div>
+  <div id="topbar-status">Drop songs into the <code>music/</code> folder</div>
+</div>
+
+<!-- Workspace -->
+<div id="workspace">
+
+  <!-- SVG wires -->
+  <svg id="svg-layer"><defs>
+    <linearGradient id="wire-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%"   stop-color="#6565ff" stop-opacity=".9"/>
+      <stop offset="100%" stop-color="#ff65a8" stop-opacity=".9"/>
+    </linearGradient>
+  </defs></svg>
+
+  <!-- Node: Audio -->
+  <div class="node" id="node-audio" style="left:80px; top:140px">
+    <div class="node-header" data-node="audio">
+      <span class="node-icon">🎵</span>
+      <span class="node-title">Audio</span>
+      <span class="node-type">INPUT</span>
+    </div>
+    <div class="node-body">
+      <div class="field">
+        <div class="field-label">Song</div>
+        <button class="browse-btn" id="btn-browse" onclick="browseSong()">
+          <span id="browse-icon">📂</span> Choose File…
+        </button>
+        <div id="song-name" class="song-name-display"></div>
+      </div>
+      <div class="field">
+        <div class="field-label">Lyrics</div>
+        <span class="lrc-tag lrc-missing" id="lrc-tag">No .lrc detected</span>
+      </div>
+    </div>
+    <div class="port port-out" id="port-audio-out"></div>
+  </div>
+
+  <!-- Node: Visual Style -->
+  <div class="node" id="node-style" style="left:420px; top:100px">
+    <div class="node-header" data-node="style">
+      <span class="node-icon">🎨</span>
+      <span class="node-title">Visual Style</span>
+      <span class="node-type">PATTERN</span>
+    </div>
+    <div class="node-body">
+      <div class="field">
+        <label class="radio-row">
+          <input type="radio" name="pattern" value="1" checked>
+          <div><div class="radio-label">Lyric Circle</div><div class="radio-desc">Radial bars · cyan→pink · slow / sad</div></div>
+        </label>
+        <label class="radio-row">
+          <input type="radio" name="pattern" value="2">
+          <div><div class="radio-label">EDM Drop</div><div class="radio-desc">Mirror bars · neon · EDM / dance</div></div>
+        </label>
+        <label class="radio-row">
+          <input type="radio" name="pattern" value="3">
+          <div><div class="radio-label">Calm Wave</div><div class="radio-desc">Smooth wave · amber · lo-fi / chill</div></div>
+        </label>
+        <label class="radio-row">
+          <input type="radio" name="pattern" value="4">
+          <div><div class="radio-label">Stardust</div><div class="radio-desc">Starfield · cosmic · ambient / cinematic</div></div>
+        </label>
+      </div>
+    </div>
+    <div class="port port-in"  id="port-style-in"></div>
+    <div class="port port-out" id="port-style-out"></div>
+  </div>
+
+  <!-- Node: Output -->
+  <div class="node" id="node-output" style="left:760px; top:180px">
+    <div class="node-header" data-node="output">
+      <span class="node-icon">⬡</span>
+      <span class="node-title">Output</span>
+      <span class="node-type">RENDER</span>
+    </div>
+    <div class="node-body">
+      <button class="out-btn btn-play"   id="btn-play"   onclick="runPlay()">▶  Play</button>
+      <button class="out-btn btn-export" id="btn-export" onclick="runExport()">⬇  Export MP4</button>
+      <div id="progress-bar-wrap"><div id="progress-bar"></div></div>
+      <div id="job-status"></div>
+    </div>
+    <div class="port port-in" id="port-output-in"></div>
+  </div>
+
+  <div id="legend">Drag nodes to rearrange  ·  Connections follow automatically</div>
+</div>
+
+<script>
+// ── State ─────────────────────────────────────────────────────────────────────
+let songPath = null;   // full path to selected audio file
+let lrcPath  = null;   // full path to detected .lrc (or null)
+let jobId    = null;
+let pollInterval = null;
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+function boot() {
+  initDrag();
+  drawWires();
+  window.addEventListener('resize', drawWires);
+}
+
+// ── Browse ────────────────────────────────────────────────────────────────────
+async function browseSong() {
+  const btn = document.getElementById('btn-browse');
+  btn.textContent = '⏳ Opening…';
+  btn.disabled = true;
+
+  try {
+    const res  = await fetch('/api/browse');
+    const data = await res.json();
+
+    if (!data.path) {
+      // user cancelled
+      btn.innerHTML = '<span>📂</span> Choose File…';
+      btn.disabled = false;
+      return;
+    }
+
+    songPath = data.path;
+    btn.innerHTML = '<span>✓</span> ' + data.name;
+    btn.classList.add('has-file');
+    btn.disabled = false;
+
+    document.getElementById('song-name').textContent = data.path;
+
+    const tag = document.getElementById('lrc-tag');
+    if (data.lrc) {
+      lrcPath = data.lrc;
+      tag.textContent = '✓ ' + data.lrc.split(/[/\\]/).pop();
+      tag.className = 'lrc-tag';
+    } else {
+      lrcPath = null;
+      tag.textContent = 'No .lrc detected';
+      tag.className = 'lrc-tag lrc-missing';
+    }
+
+    setStatus('', '');
+  } catch(e) {
+    btn.innerHTML = '<span>📂</span> Choose File…';
+    btn.disabled = false;
+    setStatus('Could not open file dialog', 'error');
+  }
+}
+
+function selectedSong()    { return songPath; }
+function selectedPattern() { return document.querySelector('input[name="pattern"]:checked').value; }
+
+// ── Play ──────────────────────────────────────────────────────────────────────
+async function runPlay() {
+  const song = selectedSong();
+  if (!song) return setStatus('Pick a song first (click "Choose File…")', 'error');
+  setStatus('Launching visualizer…', 'busy');
+  const r = await fetch('/api/play', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ song, pattern: +selectedPattern(), lrc: lrcPath }),
+  });
+  const d = await r.json();
+  setStatus(d.error ? d.error : 'Visualizer launched ✓', d.error ? 'error' : 'ok');
+}
+
+// ── Export ────────────────────────────────────────────────────────────────────
+async function runExport() {
+  const song = selectedSong();
+  if (!song) return setStatus('Pick a song first (click "Choose File…")', 'error');
+
+  setBusy(true);
+  setStatus('Starting export…', 'busy');
+  setProgress(true);
+
+  const r = await fetch('/api/export', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ song, pattern: +selectedPattern(), lrc: lrcPath }),
+  });
+  const d = await r.json();
+  if (d.error) { setBusy(false); setProgress(false); return setStatus(d.error, 'error'); }
+
+  jobId = d.job_id;
+  pollInterval = setInterval(pollJob, 1500);
+}
+
+async function pollJob() {
+  if (!jobId) return;
+  const r = await fetch(`/api/export/${jobId}`);
+  const d = await r.json();
+  if (d.message) setStatus(d.message, 'busy');
+
+  if (d.status === 'done') {
+    clearInterval(pollInterval);
+    setBusy(false); setProgress(false);
+    setStatus('✓ Saved: ' + (d.output || 'output.mp4'), 'ok');
+    jobId = null;
+  } else if (d.status === 'error') {
+    clearInterval(pollInterval);
+    setBusy(false); setProgress(false);
+    setStatus('Export failed — check the terminal', 'error');
+    jobId = null;
+  }
+}
+
+function setStatus(msg, cls = '') {
+  const el = document.getElementById('job-status');
+  el.textContent = msg;
+  el.className = cls;
+}
+function setBusy(busy) {
+  document.getElementById('btn-play').disabled   = busy;
+  document.getElementById('btn-export').disabled = busy;
+}
+function setProgress(show) {
+  const wrap = document.getElementById('progress-bar-wrap');
+  const bar  = document.getElementById('progress-bar');
+  wrap.style.display = show ? 'block' : 'none';
+  if (show) { bar.style.width = '0%'; setTimeout(() => bar.style.width = '85%', 200); }
+  else       { bar.style.width = '0%'; }
+}
+
+// ── Node dragging ─────────────────────────────────────────────────────────────
+function initDrag() {
+  document.querySelectorAll('.node-header').forEach(header => {
+    const node = header.closest('.node');
+    let ox, oy, nx, ny;
+
+    header.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const rect = node.getBoundingClientRect();
+      ox = e.clientX - rect.left;
+      oy = e.clientY - rect.top;
+      node.classList.add('selected');
+
+      function onMove(e) {
+        const ws = document.getElementById('workspace').getBoundingClientRect();
+        nx = Math.max(0, e.clientX - ws.left - ox);
+        ny = Math.max(0, e.clientY - ws.top  - oy);
+        node.style.left = nx + 'px';
+        node.style.top  = ny + 'px';
+        drawWires();
+      }
+      function onUp() {
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup',   onUp);
+        node.classList.remove('selected');
+      }
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup',   onUp);
+    });
+  });
+}
+
+// ── Wire drawing ──────────────────────────────────────────────────────────────
+function portCenter(portId) {
+  const port = document.getElementById(portId);
+  const ws   = document.getElementById('workspace').getBoundingClientRect();
+  const r    = port.getBoundingClientRect();
+  return { x: r.left + r.width/2 - ws.left, y: r.top + r.height/2 - ws.top };
+}
+
+function bezierPath(a, b) {
+  const cx = (b.x - a.x) * 0.55;
+  return `M${a.x},${a.y} C${a.x+cx},${a.y} ${b.x-cx},${b.y} ${b.x},${b.y}`;
+}
+
+function drawWires() {
+  const svg = document.getElementById('svg-layer');
+  svg.querySelectorAll('.wire').forEach(w => w.remove());
+
+  const pairs = [
+    ['port-audio-out', 'port-style-in'],
+    ['port-style-out', 'port-output-in'],
+  ];
+  pairs.forEach(([fromId, toId]) => {
+    const a = portCenter(fromId);
+    const b = portCenter(toId);
+
+    // Glow copy
+    const glow = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    glow.setAttribute('class', 'wire');
+    glow.setAttribute('d', bezierPath(a, b));
+    glow.setAttribute('fill', 'none');
+    glow.setAttribute('stroke', 'url(#wire-grad)');
+    glow.setAttribute('stroke-width', '6');
+    glow.setAttribute('stroke-opacity', '.18');
+    glow.setAttribute('stroke-linecap', 'round');
+    svg.appendChild(glow);
+
+    // Main wire
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('class', 'wire');
+    path.setAttribute('d', bezierPath(a, b));
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', 'url(#wire-grad)');
+    path.setAttribute('stroke-width', '2');
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-dasharray', '6 4');
+    svg.appendChild(path);
+  });
+}
+
+// ── Start ─────────────────────────────────────────────────────────────────────
+boot();
+</script>
+</body>
+</html>
